@@ -1,11 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { shopifyCustomerToSpotHit, shouldSync } from '../src/sync.js';
-import { readState, writeState } from '../src/state.js';
 
 test('maps Shopify customer to Spot-Hit contact', () => {
   const c = shopifyCustomerToSpotHit({
@@ -37,23 +33,4 @@ test('shouldSync respects marketing consent', () => {
   assert.equal(shouldSync(subscribed), true);
   assert.equal(shouldSync(not), false);
   assert.equal(shouldSync(not, { allowNonMarketing: true }), true);
-});
-
-test('state read returns defaults when file missing', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sync-state-'));
-  const path = join(dir, 'missing.json');
-  const s = await readState(path);
-  assert.deepEqual(s, { lastCustomerId: 0, lastRunAt: null, totalSynced: 0 });
-  await rm(dir, { recursive: true });
-});
-
-test('state round-trip preserves lastCustomerId', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'sync-state-'));
-  const path = join(dir, 'sync.json');
-  await writeState(path, { lastCustomerId: 42, totalSynced: 7 });
-  const s = await readState(path);
-  assert.equal(s.lastCustomerId, 42);
-  assert.equal(s.totalSynced, 7);
-  assert.ok(s.lastRunAt);
-  await rm(dir, { recursive: true });
 });

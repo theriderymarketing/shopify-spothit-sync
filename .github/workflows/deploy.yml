@@ -1,0 +1,33 @@
+name: deploy-worker
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Deploy Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CF_API_TOKEN }}
+          accountId: ${{ secrets.CF_ACCOUNT_ID }}
+          command: deploy
+          # Inject runtime secrets every deploy (idempotent).
+          secrets: |
+            SHOPIFY_WEBHOOK_SECRET
+            SPOTHIT_API_KEY
+            SPOTHIT_LIST_ID
+        env:
+          SHOPIFY_WEBHOOK_SECRET: ${{ secrets.SHOPIFY_WEBHOOK_SECRET }}
+          SPOTHIT_API_KEY: ${{ secrets.SPOTHIT_API_KEY }}
+          SPOTHIT_LIST_ID: ${{ secrets.SPOTHIT_LIST_ID }}

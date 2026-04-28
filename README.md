@@ -1,81 +1,85 @@
 # shopify-spothit-sync
 
-Sync new Shopify customers into a Spot-Hit list. **100% GitHub** — no server, no VPS.
+Real-time sync of new Shopify customers into a Spot-Hit contact list.
 
-A GitHub Actions cron runs every 15 minutes, polls the Shopify Admin API for customers created since the last run, and pushes them to Spot-Hit. Progress (last seen customer id) is committed back to the repo, so the next run picks up exactly where the previous one stopped.
+The webhook receiver is a **Cloudflare Worker** auto-deployed from this GitHub repository. No server, no VPS, no Vercel. Just `git push` → Worker is updated.
 
-## Architecture
+## How it works
 
 ```
-              ┌─ every 15 min ─┐
-GitHub Actions ─► node bin/sync.js
-                    ├─ read .state/sync.json (lastCustomerId)
-                    ├─ GET shopify.com/admin/customers.json?since_id=N
-                    ├─ map → POST spot-hit.fr/api/contacts/import
-                    └─ write .state/sync.json + git commit
+Shopify  ──POST customers/create + HMAC──►  Cloudflare Worker (https://shopify-spothit-sync.<acct>.workers.dev/webhook)
+                                                       │
+                                                       ├─ verify HMAC-SHA256 (WebCrypto)
+                                                       ├─ map customer → Spot-Hit contact
+                                                       └─ POST /api/contacts/import ──► Spot-Hit
 ```
 
-No webhook server, no third-party host. State is the repo itself.
+The Worker code lives entirely in this repo (`src/worker.js`). A GitHub Actions workflow runs on every push to `main` and deploys it via `wrangler`.
 
 ## One-time setup
 
-### 1 — Shopify Custom App (gives the access token)
+### 1 — Cloudflare account (free)
 
-In your Shopify admin:
+1. Sign up at https://dash.cloudflare.com (free, no credit card).
+2. Note your **Account ID** (visible right side of any zone, or `Workers & Pages` page).
+3. Create an API token: *My Profile → API Tokens → Create Token → Edit Cloudflare Workers* (template). Copy the token.
 
-1. *Settings → Apps and sales channels → Develop apps → Create app*.
-2. *Configuration → Admin API integration → Configure*.
-3. Grant scope: **`read_customers`** (the only one needed).
-4. *Install app*. Then in *API credentials*, copy:
-   - **Admin API access token** (`shpat_…`) → secret `SHOPIFY_ADMIN_TOKEN`
-   - Note the shop domain `xxx.myshopify.com` → secret `SHOPIFY_STORE`
+### 2 — Shopify webhook
 
-The "API key" and "API secret key" shown there are for OAuth/webhooks; this project does not use them.
+In your Shopify admin: *Settings → Notifications → Webhooks → Create webhook*.
 
-### 2 — Spot-Hit
+| Field   | Value                                                            |
+|---------|------------------------------------------------------------------|
+| Event   | **Création de client** (Customer creation)                       |
+| Format  | JSON                                                             |
+| URL     | `https://shopify-spothit-sync.<your-cf-subdomain>.workers.dev/webhook` |
 
-- Create a contact list, copy its numeric id → secret `SPOTHIT_LIST_ID`
-- *Mon compte → API* → copy your key → secret `SPOTHIT_API_KEY`
+The shop's webhook signing secret is shown at the top of the Webhooks page
+(`Vos webhooks seront signés avec …`). Copy it; you will paste it into a
+GitHub secret below.
 
-### 3 — Configure GitHub repository secrets
+### 3 — Spot-Hit
 
-Go to *Settings → Secrets and variables → Actions* and add:
+- Create your target list in Spot-Hit, copy its numeric ID.
+- *Mon compte → API* → copy your API key.
 
-| Secret                 | Value                                |
-|------------------------|--------------------------------------|
-| `SHOPIFY_ADMIN_TOKEN`  | `shpat_…`                             |
-| `SHOPIFY_STORE`        | `theridery.myshopify.com`             |
-| `SPOTHIT_API_KEY`      | from Spot-Hit                         |
-| `SPOTHIT_LIST_ID`      | numeric list id                       |
+### 4 — GitHub secrets
 
-Optionally, add a **variable** `SYNC_NON_MARKETING=true` if you want to push customers without explicit opt-in (read the GDPR/CNIL warning below first).
+In *Settings → Secrets and variables → Actions* add:
 
-### 4 — Trigger first run
+| Secret                     | Value                                                  |
+|----------------------------|--------------------------------------------------------|
+| `CF_API_TOKEN`             | Cloudflare API token (step 1)                          |
+| `CF_ACCOUNT_ID`            | Cloudflare Account ID (step 1)                         |
+| `SHOPIFY_WEBHOOK_SECRET`   | Shop webhook secret (step 2)                           |
+| `SPOTHIT_API_KEY`          | Spot-Hit key (step 3)                                  |
+| `SPOTHIT_LIST_ID`          | Spot-Hit list id (step 3)                              |
 
-*Actions* tab → **shopify-spothit-sync** → *Run workflow* (with `dry_run=true` the first time to verify mapping without writing to Spot-Hit). After it succeeds, the cron takes over.
+### 5 — Trigger first deploy
 
-## Backfill behavior
+Push any commit to `main` (or use *Actions → deploy-worker → Run workflow*). The action runs `wrangler deploy`, prints the public URL of your worker, and uploads the runtime secrets.
 
-`.state/sync.json` ships with `lastCustomerId: 0`, so the **first real run will push every existing customer** to Spot-Hit, in id order. If you want to start from "today" instead, set `lastCustomerId` to the highest current customer id before the first run (you can find it via *Customers* in Shopify admin and inspecting the URL of the most recent one).
+Paste the printed URL (with `/webhook` suffix) into the Shopify webhook field. Done.
 
 ## Marketing consent (CNIL / GDPR)
 
 Default behavior: only customers who opted in to email or SMS marketing
 (`email_marketing_consent.state === 'subscribed'` or
-`sms_marketing_consent.state === 'subscribed'`) are pushed.
+`sms_marketing_consent.state === 'subscribed'`) are synced.
 
-Set repository variable `SYNC_NON_MARKETING=true` only if you have a
-documented legal basis for sending unsolicited messages.
+To override, edit `wrangler.toml` and set `SYNC_NON_MARKETING = "true"`.
+Only do this if you have a documented legal basis.
 
 ## Local development
 
 ```bash
-cp .env.example .env
-# fill in values
 npm install
-npm test
-npm run sync:dry   # dry-run against Shopify, no writes to Spot-Hit
+npm test                  # 3 unit tests on the mapping/consent logic
+npx wrangler dev          # local Worker on http://127.0.0.1:8787
 ```
+
+To test against the live Spot-Hit and a real HMAC, replay a Shopify webhook
+through the Shopify CLI or `curl` with a manually computed signature.
 
 ## License
 

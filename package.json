@@ -1,19 +1,19 @@
 {
   "name": "shopify-spothit-sync",
   "version": "1.0.0",
-  "description": "GitHub Actions cron that syncs new Shopify customers to a Spot-Hit list.",
+  "description": "Cloudflare Worker that receives Shopify customers/create webhooks and syncs to a Spot-Hit list. Auto-deployed from GitHub.",
   "type": "module",
   "private": true,
   "scripts": {
-    "sync": "node bin/sync.js",
-    "sync:dry": "DRY_RUN=true node bin/sync.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
   },
   "engines": {
     "node": ">=20"
   },
-  "dependencies": {
-    "dotenv": "^16.4.7"
+  "devDependencies": {
+    "wrangler": "^3.96.0"
   },
   "license": "MIT"
 }

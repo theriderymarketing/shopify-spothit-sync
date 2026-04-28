@@ -1,0 +1,11 @@
+name = "shopify-spothit-sync"
+main = "src/worker.js"
+compatibility_date = "2024-12-01"
+workers_dev = true
+
+# Public env vars only. Real secrets are injected via:
+#   wrangler secret put SHOPIFY_WEBHOOK_SECRET
+#   wrangler secret put SPOTHIT_API_KEY
+#   wrangler secret put SPOTHIT_LIST_ID
+[vars]
+SYNC_NON_MARKETING = "false"
