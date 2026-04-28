@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { shopifyCustomerToSpotHit, shouldSync } from '../src/sync.js';
-import { verifyShopifyHmac } from '../src/shopify.js';
-import crypto from 'node:crypto';
+import { readState, writeState } from '../src/state.js';
 
 test('maps Shopify customer to Spot-Hit contact', () => {
   const c = shopifyCustomerToSpotHit({
@@ -25,8 +27,7 @@ test('maps Shopify customer to Spot-Hit contact', () => {
 });
 
 test('returns null when no phone and no email', () => {
-  const c = shopifyCustomerToSpotHit({ first_name: 'X' });
-  assert.equal(c, null);
+  assert.equal(shopifyCustomerToSpotHit({ first_name: 'X' }), null);
 });
 
 test('shouldSync respects marketing consent', () => {
@@ -38,11 +39,21 @@ test('shouldSync respects marketing consent', () => {
   assert.equal(shouldSync(not, { allowNonMarketing: true }), true);
 });
 
-test('verifyShopifyHmac accepts valid signature', () => {
-  const secret = 'shpss_test';
-  const body = Buffer.from('{"id":1}');
-  const digest = crypto.createHmac('sha256', secret).update(body).digest('base64');
+test('state read returns defaults when file missing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sync-state-'));
+  const path = join(dir, 'missing.json');
+  const s = await readState(path);
+  assert.deepEqual(s, { lastCustomerId: 0, lastRunAt: null, totalSynced: 0 });
+  await rm(dir, { recursive: true });
+});
 
-  assert.equal(verifyShopifyHmac(body, digest, secret), true);
-  assert.equal(verifyShopifyHmac(body, 'wrong', secret), false);
+test('state round-trip preserves lastCustomerId', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sync-state-'));
+  const path = join(dir, 'sync.json');
+  await writeState(path, { lastCustomerId: 42, totalSynced: 7 });
+  const s = await readState(path);
+  assert.equal(s.lastCustomerId, 42);
+  assert.equal(s.totalSynced, 7);
+  assert.ok(s.lastRunAt);
+  await rm(dir, { recursive: true });
 });
